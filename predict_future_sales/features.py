@@ -219,3 +219,60 @@ def add_categorical_features(frame: pd.DataFrame, items: pd.DataFrame, item_cate
                                                              on="item_category_id")
     frame = frame.merge(item_info, on="item_id", how="left")
     return frame.merge(shop_table(shops), on="shop_id", how="left")
+
+
+# ------------------------------------------------------------------- conjunto de variables (notebook 02)
+SELECTED_LAGS = {"pair": [1, 2, 3, 6, 12], "item": [1, 2, 3], "shop": [1, 12], "cat": [1, 12],
+                 "shopcat": [1, 12]}
+LAG_GROUPS = {"pair": ["shop_id", "item_id"], "item": ["item_id"], "shop": ["shop_id"],
+              "cat": ["categoria_principal"], "shopcat": ["shop_id", "categoria_principal"]}
+LAG_FEATURES = [f"{base}_lag_{lag}" for base, lags in SELECTED_LAGS.items() for lag in lags]
+PRICE_FEATURE = "item_price_mean"
+SINCE_FEATURE = "months_since_last_sale"
+PASSTHROUGH_FEATURES = ["item_age", "shop_age", "month"]
+ONEHOT_FEATURES = ["tipo_tienda", "categoria_principal"]
+TARGET_ENCODED_FEATURES = ["shop_id", "item_category_id", "ciudad"]
+MODEL_INPUT_FEATURES = (LAG_FEATURES + [PRICE_FEATURE, SINCE_FEATURE] + PASSTHROUGH_FEATURES
+                        + ["shop_id", "item_category_id"])
+EXCLUDED_TRAINING_SHOPS = [9, 20]
+
+
+def mapper_dictionaries(item_categories: pd.DataFrame, shops: pd.DataFrame) -> dict[str, dict]:
+    """Diccionarios del EDA para el Mapper: tienda → ciudad y tipo_tienda, subcategoría → categoría."""
+    shop_info = shop_table(shops).set_index("shop_id")
+    category_info = item_category_table(item_categories).set_index("item_category_id")
+    return {
+        "shop_unification": dict(SHOP_ID_MAP),
+        "shop_to_city": shop_info["ciudad"].to_dict(),
+        "shop_to_type": shop_info["tipo_tienda"].to_dict(),
+        "category_to_main": category_info["categoria_principal"].to_dict(),
+    }
+
+
+def build_feature_frame(sales: pd.DataFrame, test: pd.DataFrame, items: pd.DataFrame,
+                        item_categories: pd.DataFrame, shops: pd.DataFrame, first_month: int = 12,
+                        exclude_shops: Iterable[int] = EXCLUDED_TRAINING_SHOPS) -> pd.DataFrame:
+    """Construye el conjunto de variables de los meses ``first_month``–34 con las decisiones del notebook 02.
+
+    Incluye la grilla con el objetivo recortado, los lags elegidos, el historial (meses desde la última
+    venta, precio medio), la antigüedad, el mes del año y las categóricas. Las tiendas de evento 9 y 20 se
+    excluyen. Todas las variables temporales usan solo meses anteriores al de cada fila.
+    """
+    grid = build_monthly_grid(sales)
+    full = add_categorical_features(append_test_month(grid, test), items, item_categories, shops)
+    frame = full[(full["date_block_num"] >= first_month) & ~full["shop_id"].isin(list(exclude_shops))]
+    frame = frame[["date_block_num", "shop_id", "item_id", TARGET, "item_category_id", "categoria_principal"]]
+
+    for base, lags in SELECTED_LAGS.items():
+        group_cols = LAG_GROUPS[base]
+        if base == "pair":
+            source, value_col = full[["date_block_num", *group_cols, TARGET]], TARGET
+        else:
+            source, value_col = monthly_mean_target(full, group_cols, base), base
+        frame = add_lag_features(frame, source, value_col, group_cols, lags, prefix=base)
+
+    frame = add_history_features(add_calendar_features(add_age_features(frame, sales)), sales)
+    frame = frame.drop(columns=["days_in_month", "categoria_principal"])
+    float_cols = LAG_FEATURES + [PRICE_FEATURE, SINCE_FEATURE]
+    frame[float_cols] = frame[float_cols].astype("float32")
+    return frame.sort_values(KEYS, ignore_index=True)
