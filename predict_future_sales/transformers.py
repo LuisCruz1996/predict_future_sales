@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.base import BaseEstimator, RegressorMixin, TransformerMixin, clone
 from sklearn.utils.validation import check_is_fitted
 
 
@@ -167,3 +167,33 @@ class MeanTargetEncoder(BaseEstimator, TransformerMixin):
     def get_feature_names_out(self, input_features=None):
         check_is_fitted(self, "feature_names_in_")
         return np.asarray([f"{c}_te" for c in self.feature_names_in_], dtype=object)
+
+
+class ClippedRegressor(BaseEstimator, RegressorMixin):
+    """Envuelve un regresor y recorta sus predicciones a un rango (por defecto [0, 20]).
+
+    El objetivo de la competencia (item_cnt_month) se evalúa recortado a [0, 20], así que el pipeline
+    completo devuelve directamente predicciones válidas. El regresor original queda en ``estimator_``.
+
+    Parámetros:
+
+    estimator : regresor de scikit-learn (o compatible, como LightGBM o XGBoost)
+        Modelo que se ajusta y cuyas predicciones se recortan.
+    lower, upper : float, por defecto 0 y 20
+        Límites del recorte.
+    """
+
+    def __init__(self, estimator=None, lower: float = 0.0, upper: float = 20.0):
+        self.estimator = estimator
+        self.lower = lower
+        self.upper = upper
+
+    def fit(self, X, y):
+        self.estimator_ = clone(self.estimator).fit(X, y)
+        if hasattr(self.estimator_, "n_features_in_"):
+            self.n_features_in_ = self.estimator_.n_features_in_
+        return self
+
+    def predict(self, X):
+        check_is_fitted(self, "estimator_")
+        return np.clip(self.estimator_.predict(X), self.lower, self.upper)
