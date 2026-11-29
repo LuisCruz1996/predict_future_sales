@@ -36,6 +36,30 @@ Reglas que se siguen siempre en este proyecto.
 - Si se agrega una librería, instalarla en `env_future_sales` y añadirla a `requirements.txt` y `environment.yml` en su categoría.
 - Instalar desde conda-forge y mantener OpenBLAS (`libblas=*=*openblas`); no usar MKL, porque hacía caer el kernel de VS Code.
 
+## Fase 2: Pipeline de ML
+
+- Notebooks (nombres exactos que exige el enunciado; no cambiarlos): `notebooks/02_feature_exploration.ipynb`,
+  `notebooks/03_feature_creation.ipynb`, `notebooks/04_model_training_n_tunning.ipynb` y
+  `notebooks/05_inference_calculation.ipynb`.
+- Variable objetivo: `item_cnt_month` = suma de `item_cnt_day` por `date_block_num`, `shop_id` e `item_id`,
+  recortada a [0, 20] como se recomendó en el EDA. Métrica: RMSE.
+- Validación temporal, nunca aleatoria: entrenamiento con los meses 0–26 y validación con los meses 27–33.
+  El mes 34 corresponde a `test.csv`.
+- Regla contra la fuga de información: cada lag se construye solo con meses anteriores al mes que se predice.
+- La grilla mensual y los lags se construyen con funciones en `predict_future_sales/features.py`, que usan los
+  notebooks 03, 04 y 05.
+- El pipeline de sklearn (`.pkl`) contiene imputación, codificación, tratamiento de outliers, transformación,
+  escalado y, en el pipeline completo, el modelo.
+- Los `.pkl` van en `models/` y los `.csv` de predicciones en `models/` o `reports/`. Se suben a GitHub, así
+  que cada archivo debe pesar menos de 100 MB.
+- Se reutilizan las decisiones del EDA: unificación de tiendas {0→57, 1→58, 11→10},
+  `data/interim/sales_enriched.parquet`, `categoria_principal`, `ciudad` y `tipo_tienda`.
+- Se aplican las mismas reglas de formato de la fase 1: títulos numerados según el enunciado, descripciones,
+  interpretaciones con cifras reales, `style_table` y gráficas profesionales.
+- Librerías de modelado: scikit-learn, lightgbm, xgboost y joblib. xgboost quedó instalado en su versión con
+  soporte CUDA (el equipo tiene GPU NVIDIA); para que los resultados sean reproducibles en CPU, usar
+  `device="cpu"`.
+
 ## General
 
 - Hacer solo lo que pide cada prompt.
