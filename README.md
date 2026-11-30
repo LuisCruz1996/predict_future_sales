@@ -165,6 +165,7 @@ entrenamiento con los meses 12–26 y validación con los meses 27–33.
 | Preprocesamiento final extraído del pipeline completo | [models/preprocessing_pipeline_final.pkl](models/preprocessing_pipeline_final.pkl) |
 | Resultados de los modelos | [reports/model_results.csv](reports/model_results.csv) |
 | Predicciones de `test.csv` (formato Kaggle) | [models/submission.csv](models/submission.csv) |
+| Evidencia del resultado en Kaggle | [reports/evidencias/kaggle_score.png](reports/evidencias/kaggle_score.png) |
 
 ### Resultados principales
 
@@ -187,6 +188,27 @@ entrenamiento con los meses 12–26 y validación con los meses 27–33.
   y subcategoría).
 - **Predicción para noviembre de 2015:** 66,683 unidades en los pares de `test.csv`, un +21.8 % sobre octubre.
   El aumento proviene sobre todo de los 363 productos que se lanzan en noviembre.
+
+### Resultado en Kaggle
+
+| Conjunto | RMSE |
+|---|---|
+| Validación interna (meses 27–33) | 0.7934 |
+| Kaggle — Public Score | 0.90210 |
+| **Kaggle — Private Score** | **0.90048** |
+
+El envío de `models/submission.csv` se hizo fuera de plazo. El RMSE en Kaggle es mayor que en validación por
+tres motivos:
+
+- **Noviembre es un mes más difícil:** tiene alza estacional y más variabilidad.
+- **Lanzamientos:** los 363 productos que se lanzan en noviembre no tienen historial y son el grupo con más
+  riesgo de sobreestimación.
+- **Composición de `test.csv`:** incluye pares tienda-producto que nunca se vendieron.
+
+La diferencia entre el score público y el privado es de solo 0.0016, lo que indica que el modelo es estable en
+las dos particiones de `test.csv`.
+
+![Resultado del envío en Kaggle](reports/evidencias/kaggle_score.png)
 
 ### Cómo ejecutar la inferencia
 
