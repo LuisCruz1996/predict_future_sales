@@ -74,11 +74,15 @@ modo editable (`-e .`).
 │   ├── raw            <- CSV originales de Kaggle (no se versionan ni se modifican)
 │   └── interim        <- Datos intermedios generados por el notebook (Parquet)
 ├── notebooks
-│   └── 01_exploratory_data_analysis.ipynb   <- Notebook principal del EDA
+│   ├── 01_exploratory_data_analysis.ipynb   <- Fase 1: EDA
+│   └── 02_… a 05_….ipynb                    <- Fase 2: pipeline de ML (ver abajo)
+├── models             <- Pipelines .pkl y submission.csv (fase 2)
 ├── reports
 │   ├── figures        <- Figuras clave del EDA (PNG a 150 dpi) y tabla resumen de ACF/PACF
-│   └── evidencias     <- Captura del pull del repositorio
-├── predict_future_sales   <- Módulo Python del proyecto (plantilla cookiecutter)
+│   ├── evidencias     <- Captura del pull del repositorio
+│   └── model_results.csv  <- Resultados de los modelos (fase 2)
+├── predict_future_sales   <- Módulo Python: config.py, features.py (grilla y variables) y
+│                             transformers.py (transformadores propios del pipeline)
 ├── environment.yml    <- Entorno conda (env_future_sales)
 ├── requirements.txt   <- Dependencias con versiones exactas
 ├── pyproject.toml     <- Metadatos del paquete y configuración de ruff
@@ -136,14 +140,87 @@ Actualización del repositorio local con `git pull origin main` desde GitHub (pu
 
 ![Evidencia del git pull](reports/evidencias/pull_repositorio.png)
 
-## Próximos pasos
+## Fase 2: Pipeline de ML
 
-Con base en el EDA, la etapa de modelado debe:
+La fase 2 construye, entrena y aplica el pipeline que pronostica `item_cnt_month` (unidades mensuales por par
+tienda-producto, recortadas a [0, 20]) para noviembre de 2015. La métrica es el RMSE con validación temporal:
+entrenamiento con los meses 12–26 y validación con los meses 27–33.
+
+### Notebooks
+
+| Notebook | Contenido | Salida |
+|---|---|---|
+| [02_feature_exploration](notebooks/02_feature_exploration.ipynb) | Grilla mensual, evaluación de lags (1, 2, 3, 6, 12) y variables, comprobación de fuga de información, y elección de una operación por proceso (imputación, codificación, outliers, transformación, escalado) | Tabla de decisiones del pipeline |
+| [03_feature_creation](notebooks/03_feature_creation.ipynb) | Pipeline de sklearn con transformadores propios (`Mapper`, `CategoricalImputer`, `Winsorizer`, `MeanTargetEncoder`), ajustado con los meses 12–26 | `models/preprocessing_pipeline.pkl` |
+| [04_model_training_n_tunning](notebooks/04_model_training_n_tunning.ipynb) | 3 líneas base y 18 entrenamientos (6 modelos × 3 configuraciones), pruebas de codificación, importancia de variables y reentrenamiento del ganador con los meses 12–33 | `models/full_pipeline.pkl`, `reports/model_results.csv` |
+| [05_inference_calculation](notebooks/05_inference_calculation.ipynb) | Variables del mes 34, predicción de `test.csv`, verificaciones y análisis de las predicciones | `models/submission.csv`, `models/preprocessing_pipeline_final.pkl` |
+
+### Entregables
+
+| Entregable | Enlace |
+|---|---|
+| Notebooks de la fase 2 | [02](notebooks/02_feature_exploration.ipynb) · [03](notebooks/03_feature_creation.ipynb) · [04](notebooks/04_model_training_n_tunning.ipynb) · [05](notebooks/05_inference_calculation.ipynb) |
+| Pipeline de preprocesamiento (notebook 03) | [models/preprocessing_pipeline.pkl](models/preprocessing_pipeline.pkl) |
+| Pipeline completo: preprocesamiento + modelo | [models/full_pipeline.pkl](models/full_pipeline.pkl) |
+| Preprocesamiento final extraído del pipeline completo | [models/preprocessing_pipeline_final.pkl](models/preprocessing_pipeline_final.pkl) |
+| Resultados de los modelos | [reports/model_results.csv](reports/model_results.csv) |
+| Predicciones de `test.csv` (formato Kaggle) | [models/submission.csv](models/submission.csv) |
+
+### Resultados principales
+
+| Modelo | RMSE validación (meses 27–33) | Mejora vs mejor línea base |
+|---|---|---|
+| Línea base: predecir 0 | 1.1075 | — |
+| Línea base: mes anterior (lag 1) | 1.0273 | — |
+| Línea base: media del par en los últimos 3 meses | 0.9517 | referencia |
+| **LightGBM #2 + one-hot de la tienda (ganador)** | **0.7934** | **+16.6 %** |
+| LightGBM #2 (600 árboles, tasa 0.03, 127 hojas) | 0.7956 | +16.4 % |
+| HistGradientBoosting #2 | 0.7973 | +16.2 % |
+| XGBoost #3 | 0.7993 | +16.0 % |
+| Random Forest #2 | 0.8142 | +14.4 % |
+| Árbol de decisión #2 | 0.8199 | +13.8 % |
+| Ridge | 0.8608 | +9.5 % |
+
+- **Modelo ganador:** LightGBM con one-hot de la tienda, reentrenado con los meses 12–33. El pipeline completo
+  pesa 6.6 MB.
+- **Variables más importantes:** el historial del par (`pair_lag_1`) y del producto (`item_lag_1`, antigüedad
+  y subcategoría).
+- **Predicción para noviembre de 2015:** 66,683 unidades en los pares de `test.csv`, un +21.8 % sobre octubre.
+  El aumento proviene sobre todo de los 363 productos que se lanzan en noviembre.
+
+### Cómo ejecutar la inferencia
+
+Con el entorno activo y los CSV de Kaggle en `data/raw/`, primero se genera
+`data/interim/sales_enriched.parquet` ejecutando el notebook 01. Después se ejecuta el notebook 05, que
+carga `models/full_pipeline.pkl` y escribe `models/submission.csv`:
+
+```bash
+python -m nbconvert --to notebook --execute --inplace notebooks/05_inference_calculation.ipynb
+```
+
+El pipeline también puede usarse directamente desde Python:
+
+```python
+import joblib
+import pandas as pd
+from predict_future_sales import features as F
+
+sales = pd.read_parquet("data/interim/sales_enriched.parquet")
+test, items, item_categories, shops = (pd.read_csv(f"data/raw/{name}.csv")
+                                       for name in ["test", "items", "item_categories", "shops"])
+frame = F.build_feature_frame(sales, test, items, item_categories, shops)
+X_test = test.merge(frame[frame["date_block_num"] == F.TEST_BLOCK], on=["shop_id", "item_id"], how="left")
+predictions = joblib.load("models/full_pipeline.pkl").predict(X_test[F.MODEL_INPUT_FEATURES])
+```
+
+## Recomendaciones del EDA para el modelado
+
+Las recomendaciones de la fase 1, que la fase 2 aplicó:
 
 - construir la grilla mensual tienda-producto con el objetivo recortado a [0, 20];
 - generar rezagos (1, 2, 3 y 12 a nivel agregado), la antigüedad del producto y variables de tienda y
   categoría;
 - excluir las tiendas de evento 9 y 20 del entrenamiento;
-- validar de forma temporal (por ejemplo, entrenar hasta septiembre de 2015 y validar en octubre).
+- validar de forma temporal.
 
 Autor: Luis Manuel Cruz — Maestría en BI, Product Development
