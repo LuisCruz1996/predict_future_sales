@@ -745,6 +745,9 @@ def feature_store_metadata(block: int = F.TEST_BLOCK) -> dict[str, Any]:
                           "con ventas, item_price_mean y precio mediano "
                           "(referencia, no lo usa el modelo)."),
             "tiendas": "Primer mes con ventas de cada tienda.",
+            "verificacion_pares": ("Muestra de 1,000 pares del mes objetivo "
+                                   "con las variables de build_feature_frame "
+                                   "(referencia para pruebas)."),
         },
         "reglas": {
             "pair_lag_k": ("Si la tienda está en tiendas_activas y el "
@@ -844,6 +847,25 @@ def features_from_store(store: dict[str, pd.DataFrame], pairs: pd.DataFrame,
     return frame[F.MODEL_INPUT_FEATURES]
 
 
+def verification_pairs(frame: pd.DataFrame, n: int = N_VERIFY,
+                       block: int = F.TEST_BLOCK) -> pd.DataFrame:
+    """Muestra de pares del mes ``block`` con sus variables esperadas.
+
+    Args:
+        frame: Conjunto de variables de ``build_feature_frame``.
+        n: Número de pares.
+        block: Mes que se predice.
+
+    Returns:
+        shop_id, item_id y las columnas de ``MODEL_INPUT_FEATURES``.
+    """
+    sample = (frame[frame["date_block_num"] == block]
+              .sample(n=n, random_state=RANDOM_STATE)
+              .reset_index(drop=True))
+    columns = ["item_id", *F.MODEL_INPUT_FEATURES]
+    return sample[columns]
+
+
 def verify_feature_store(store: dict[str, pd.DataFrame], frame: pd.DataFrame,
                          n: int = N_VERIFY,
                          block: int = F.TEST_BLOCK) -> dict[str, Any]:
@@ -858,9 +880,7 @@ def verify_feature_store(store: dict[str, pd.DataFrame], frame: pd.DataFrame,
     Returns:
         Resultado con las diferencias por variable y si todo coincide.
     """
-    expected = (frame[frame["date_block_num"] == block]
-                .sample(n=n, random_state=RANDOM_STATE)
-                .reset_index(drop=True))
+    expected = verification_pairs(frame, n, block)
     computed = features_from_store(store, expected, block)
     differences, max_diff = {}, 0.0
     for name in F.MODEL_INPUT_FEATURES:
@@ -889,7 +909,7 @@ def verify_feature_store(store: dict[str, pd.DataFrame], frame: pd.DataFrame,
 
 def typical_values(train: pd.DataFrame,
                    inputs: dict[str, pd.DataFrame]) -> dict[str, Any]:
-    """Mediana de las numéricas y moda de las categóricas.
+    """Mediana y rango observado de las numéricas y moda de las categóricas.
 
     Args:
         train: Filas de entrenamiento (meses 12-33).
@@ -910,6 +930,9 @@ def typical_values(train: pd.DataFrame,
     return {
         "meses": list(TRAIN_MONTHS),
         "numericas_mediana": {c: train[c].median() for c in numeric},
+        "rangos": {c: {"minimo": train[c].min(), "maximo": train[c].max(),
+                       "p99": train[c].quantile(0.99)}
+                   for c in numeric},
         "categoricas_moda": {
             **{c: int(train[c].mode().iloc[0])
                for c in CATEGORICAL_FEATURES},
@@ -994,6 +1017,8 @@ def main() -> None:
     logger.info("Verificando el feature store contra build_feature_frame...")
     result = verify_feature_store(load_feature_store(), frame)
     write_json(result, FEATURE_STORE_DIR / "verificacion.json")
+    write_parquet(verification_pairs(frame),
+                  FEATURE_STORE_DIR / "verificacion_pares.parquet")
 
     sizes = report_sizes()
     print(sizes.to_string(index=False))
