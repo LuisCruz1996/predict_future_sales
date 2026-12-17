@@ -580,6 +580,26 @@ def dashboard_monthly(sales: pd.DataFrame) -> pd.DataFrame:
                            "ingresos": "float64"})
 
 
+def dashboard_products(sales: pd.DataFrame) -> pd.DataFrame:
+    """Ventas agregadas por mes, tienda y producto.
+
+    Permite calcular los productos más vendidos con cualquier filtro de
+    tienda, categoría o fechas.
+
+    Args:
+        sales: Ventas enriquecidas.
+
+    Returns:
+        Unidades e ingresos por mes, tienda y producto.
+    """
+    keys = ["date_block_num", "shop_id", "item_id"]
+    products = sales.groupby(keys, as_index=False).agg(
+        unidades=("item_cnt_day", "sum"),
+        ingresos=("revenue", "sum"),
+    )
+    return products.astype({"unidades": "int32", "ingresos": "float32"})
+
+
 def dashboard_top_products(sales: pd.DataFrame, items: pd.DataFrame,
                            subcategories: pd.DataFrame) -> pd.DataFrame:
     """Productos más vendidos (por unidades) de cada mes.
@@ -913,6 +933,8 @@ def export_webapp(frame: pd.DataFrame,
 
     write_parquet(dashboard_monthly(sales),
                   DASHBOARD_DIR / "ventas_mensuales.parquet")
+    write_parquet(dashboard_products(sales),
+                  DASHBOARD_DIR / "ventas_productos.parquet")
     write_parquet(dashboard_top_products(sales, items, subcategories),
                   DASHBOARD_DIR / "top_productos_mensuales.parquet")
 
