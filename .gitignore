@@ -193,3 +193,6 @@ cython_debug/
 .pypirc
 # VS Code
 .vscode/
+
+# Insumos generados para el API y la web app (python -m predict_future_sales.export)
+exports/
