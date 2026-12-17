@@ -235,6 +235,20 @@ X_test = test.merge(frame[frame["date_block_num"] == F.TEST_BLOCK], on=["shop_id
 predictions = joblib.load("models/full_pipeline.pkl").predict(X_test[F.MODEL_INPUT_FEATURES])
 ```
 
+## Fase 3: API y web app
+
+El modelo de la fase 2 (`models/full_pipeline.pkl`) se publica en dos
+repositorios nuevos:
+
+| Repositorio | Contenido |
+|---|---|
+| [predict_future_sales_api](https://github.com/LuisCruz1996/predict_future_sales_api) | API en FastAPI que carga el pipeline y expone `/health`, `/predict_one_row` y `/predict_multiple_rows` |
+| [predict_future_sales_webapp](https://github.com/LuisCruz1996/predict_future_sales_webapp) | Web app en Streamlit con el dashboard de ventas históricas y la predicción que consume el API ([evidencia](https://github.com/LuisCruz1996/predict_future_sales_webapp#evidencia-de-funcionamiento)) |
+
+Los insumos de los dos repositorios se generan desde este con
+`python -m predict_future_sales.export` (carpeta `exports/`, ignorada por
+git).
+
 ## Recomendaciones del EDA para el modelado
 
 Las recomendaciones de la fase 1, que la fase 2 aplicó:
